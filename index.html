@@ -275,13 +275,14 @@ function avgCost(id){let v=0,q=0;DB.purchases.forEach(i=>i.lines.forEach(l=>{if(
 function productionCost(r){const materials=sum((r.inputs||[]).map(i=>i.cost==null?num(i.stockQty==null?i.qty:i.stockQty)*num(i.unitCost==null?avgCost(i.materialId):i.unitCost):num(i.cost)));const extra=num(r.labor)+num(r.electricity)+num(r.water)+num(r.otherCost);return{materials,extra,total:materials+extra,perUnit:r.qty>0?(materials+extra)/num(r.qty):0}}
 /* ===== تقييم المخزون (بالتكلفة) ===== */
 function prodUnitCost(id){const p=byId('products',id)||{};let q=0,t=0;DB.production.forEach(r=>{if(r.productId===id){q+=num(r.qty);t+=productionCost(r).total}});const oq=Math.max(0,num(p.opening)),oc=num(p.cost);if(oc>0&&(oq+q)>0)return(oq*oc+t)/(oq+q);return q>0?t/q:0}
+function prodValCost(id){const c=prodUnitCost(id);return c>0?c:num((byId('products',id)||{}).price)}
 function valMain(){const S=stock();let m=0,f=0,fs=0,unp=0;
  DB.materials.forEach(x=>{const q=Math.max(0,S.m[x.id]),c=avgCost(x.id);m+=q*c;if(q>0&&!c)unp++});
- DB.products.forEach(x=>{const q=Math.max(0,S.p[x.id]),c=prodUnitCost(x.id);f+=q*c;fs+=q*num(x.price);if(q>0&&!c)unp++});
+ DB.products.forEach(x=>{const q=Math.max(0,S.p[x.id]),c=prodValCost(x.id);f+=q*c;fs+=q*num(x.price);if(q>0&&!c)unp++});
  return{m,f,fs,unp}}
 function valReps(){const RS=repStock(),per={};let tot=0,tots=0;
  Object.entries(RS).forEach(([rid,mm])=>{if(!byId('employees',rid))return;let v=0,vs=0,n=0;
-  Object.entries(mm).forEach(([iid,x])=>{const p=byId('products',iid);if(!p)return;const q=Math.max(0,x.bal);if(q>0)n++;v+=q*prodUnitCost(iid);vs+=q*num(p.price)});
+  Object.entries(mm).forEach(([iid,x])=>{const p=byId('products',iid);if(!p)return;const q=Math.max(0,x.bal);if(q>0)n++;v+=q*prodValCost(iid);vs+=q*num(p.price)});
   per[rid]={v,vs,n};tot+=v;tots+=vs});
  return{per,tot,tots}}
 const vcards=a=>`<div class="cards">${a.map(([l,v,neg])=>`<div class="card"><small>${l}</small><b>${fmt(v)}</b> <small style="display:inline">${esc(cur())}</small></div>`).join('')}</div>`;
@@ -358,10 +359,10 @@ ENT.products={single:'صنف',coll:'products',title:'مخزن المنتجات �
   {h:'الكود',f:r=>esc(r.code)},{h:'الصنف',c:'l',f:r=>`<b>${esc(r.name)}</b>`},{h:'الوحدة',f:r=>esc(r.unit)},
   {h:'سعر البيع',f:r=>fmt(r.price)},{h:'الحد الأدنى',f:r=>r.min===''?'—':fq(r.min)},{h:'أول المدة',f:r=>fq(r.opening)},
   {h:'الرصيد الحالي',f:r=>`<b class="${cls(S[r.id])}">${fq(S[r.id])}</b>`},
-  {h:'تكلفة الوحدة',f:r=>fmt(prodUnitCost(r.id))},{h:'قيمة المخزون (تكلفة)',f:r=>`<b>${fmt(Math.max(0,S[r.id])*prodUnitCost(r.id))}</b>`},{h:'قيمته بسعر البيع',f:r=>fmt(Math.max(0,S[r.id])*num(r.price))},
+  {h:'تكلفة الوحدة',f:r=>fmt(prodValCost(r.id))+(prodUnitCost(r.id)>0?'':' <small>(سعر البيع)</small>')},{h:'قيمة المخزون (تكلفة)',f:r=>`<b>${fmt(Math.max(0,S[r.id])*prodValCost(r.id))}</b>`},{h:'قيمته بسعر البيع',f:r=>fmt(Math.max(0,S[r.id])*num(r.price))},
   {h:'الحالة',f:r=>S[r.id]<0?'<span class="badge b">رصيد سالب</span>':(r.min!==''&&S[r.id]<=num(r.min))?'<span class="badge w">تحت الحد الأدنى</span>':'<span class="badge">متاح</span>'}]},
  foot:null,
- top(){const V=valMain(),R=valReps();const unp=DB.products.filter(x=>stock().p[x.id]>0&&!prodUnitCost(x.id)).length;return vcards([['قيمة المخزن الرئيسي (تكلفة)',V.f],['قيمته بسعر البيع',V.fs],['منتجات عند المناديب (تكلفة)',R.tot],['إجمالي المنتجات الجاهزة (تكلفة)',V.f+R.tot]])+(unp?`<div class="alert">${unp} صنف بدون تكلفة لأنه لم يُصنَّع في البرنامج. أدخل "تكلفة الوحدة لرصيد أول المدة" في بياناته ليدخل في التقييم.</div>`:'')}};
+ top(){const V=valMain(),R=valReps();return vcards([['قيمة المخزن الرئيسي',V.f],['قيمته بسعر البيع',V.fs],['منتجات عند المناديب',R.tot],['إجمالي المنتجات الجاهزة',V.f+R.tot]])}};
 ENT.materials={single:'خامة',coll:'materials',title:'مخزن الخامات',
  fields:[{k:'code',l:'الكود'},{k:'name',l:'اسم الخامة',req:1},{k:'unit',l:'الوحدة',t:'select',opts:unitsOpts,req:1},{k:'min',l:'حد أدنى للتنبيه',t:'number',min:0},{k:'opening',l:'رصيد أول المدة',t:'number'},{k:'cost',l:'تكلفة الوحدة لرصيد أول المدة (اختياري)',t:'number',min:0}],
  blank:()=>({code:nextCode('materials','R'),name:'',unit:'',min:'',opening:0,cost:''}),
@@ -806,7 +807,7 @@ function pgDash(){
  `<div class="fb"><label>الفترة من <input type="date" data-dash="from" value="${from}"></label><label>إلى <input type="date" data-dash="to" value="${to}"></label></div>
  <div class="cards">${card('صافي المبيعات (الفترة)',sales)}${card('صافي المشتريات (الفترة)',buys)}${card('المقبوضات (الفترة)',rec)}${card('دفعات الموردين (الفترة)',payS)}${card('المصروفات (الفترة)',payE)}</div>
  <div class="cards">${card('رصيد الخزينة النقدية',T['نقدي'].bal,1)}${card('رصيد البنك',T['بنك'].bal,1)}<div class="card"><small>مدين العملاء</small><b>${dcs(cust,1)}</b> <small style="display:inline">${esc(cur())}</small></div><div class="card"><small>دائن الموردين</small><b>${dcs(supp,0)}</b> <small style="display:inline">${esc(cur())}</small></div></div>
- <div class="box"><h3>قيمة المخزون (بالتكلفة)</h3>${vcards([['الخامات',V.m],['المنتجات في المخزن الرئيسي',V.f],['المنتجات عند المناديب',VR.tot],['إجمالي المخزون',V.m+V.f+VR.tot]])}<div class="alert ok">المخزون أصل وليس نقدًا، لذلك يظهر هنا ولا يدخل في رصيد الخزينة أو البنك. القيمة البيعية للمنتجات الجاهزة (للمعلومية): ${fmt(V.fs+VR.tots)} ${esc(cur())}.${V.unp?' عدد '+V.unp+' صنف/خامة بدون تكلفة فقيمتها صفر في هذا الإجمالي.':''}</div></div>
+ <div class="box"><h3>قيمة المخزون</h3>${vcards([['الخامات',V.m],['المنتجات في المخزن الرئيسي',V.f],['المنتجات عند المناديب',VR.tot],['إجمالي المخزون',V.m+V.f+VR.tot],['القيمة البيعية للمنتجات الجاهزة',V.fs+VR.tots]])}</div>
   <div class="box"><h3>تنبيهات</h3>${al.length?al.map(a=>`<div class="alert ${a[0]}">${esc(a[1])}</div>`).join(''):'<div class="alert ok">لا توجد تنبيهات 👍</div>'}</div>
  <div class="box"><h3>المبيعات والمشتريات — آخر 12 شهراً</h3>${svg}</div>`}
 
@@ -1270,7 +1271,7 @@ function pgRepStock(){
  const bar=`<div class="fb"><input id="q_repstock" data-flt="repstock:q" placeholder="🔍 بحث..." value="${esc(f.q)}"><label>المندوب <select id="rs_rep" data-flt="repstock:rep" style="padding:7px;border:1px solid var(--bd);border-radius:6px"><option value="">— كل المناديب —</option>${repOpts().map(o=>`<option value="${o.v}" ${o.v===f.rep?'selected':''}>${esc(o.l)}</option>`).join('')}</select></label></div>`;
  return head('أرصدة مخازن المناديب',TOOLS)+bar+repValSummary(f.rep)+table([{h:'المندوب',c:'l',f:r=>`<b>${esc(nameOf('employees',r.rid))}</b>`},{h:'الصنف',c:'l',f:r=>esc(nameOf('products',r.iid))},{h:'الوحدة',f:r=>esc((byId('products',r.iid)||{}).unit||'')},
   {h:'المصروف له',f:r=>fq(r.in)},{h:'المرتجع',f:r=>fq(r.ret)},{h:'المباع',f:r=>fq(r.sold)},{h:'الرصيد الحالي',f:r=>`<b class="${cls(r.bal)}">${fq(r.bal)}</b>`},
-  {h:'تكلفة الوحدة',f:r=>fmt(prodUnitCost(r.iid))},{h:'القيمة (تكلفة)',f:r=>`<b>${fmt(Math.max(0,r.bal)*prodUnitCost(r.iid))}</b>`},
+  {h:'تكلفة الوحدة',f:r=>fmt(prodValCost(r.iid))},{h:'القيمة (تكلفة)',f:r=>`<b>${fmt(Math.max(0,r.bal)*prodValCost(r.iid))}</b>`},
   {h:'',c:'act',f:r=>`<button class="sm" data-act="repLedger" data-r="${r.rid}" data-id="${r.iid}">حركة</button>`}],rows,{empty:'لا توجد حركة في مخازن المناديب بعد'})}
 function repValSummary(only){const R=valReps();
  const rows=Object.entries(R.per).filter(([rid])=>!only||only===rid).map(([rid,x])=>({rid,...x})).sort((a,b)=>nameOf('employees',a.rid).localeCompare(nameOf('employees',b.rid),'ar'));
