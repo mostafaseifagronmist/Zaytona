@@ -32,7 +32,7 @@ const fmt=n=>(Math.round((+n||0)*100)/100).toLocaleString('en-US',{minimumFracti
 const fq=n=>(Math.round((+n||0)*1000)/1000).toLocaleString('en-US');
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const load=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=no;document.head.appendChild(e)});
-let link=null,fs=null,user=null,view=null,orders=[],tab='stock',cart=[],cust=null,notes='',q1='',q2='',q3='',msg='';
+let link=null,fs=null,user=null,view=null,fromCache=true,vErr='',oErr='',orders=[],tab='stock',cart=[],cust=null,notes='',q1='',q2='',q3='',msg='';
 try{link=JSON.parse(localStorage.getItem('zrep_link'))}catch(e){}
 
 function setup(err){
@@ -55,6 +55,7 @@ async function boot(){
  try{
   for(const f of ['app','auth','firestore'])await load(VER+'firebase-'+f+'-compat.js');
   firebase.initializeApp(link.c);fs=firebase.firestore();
+  try{fs.settings({experimentalForceLongPolling:true,useFetchStreams:false})}catch(e){}
   try{await fs.enablePersistence({synchronizeTabs:true})}catch(e){}
   firebase.auth().onAuthStateChanged(async u=>{
    if(!u){let c=null;try{c=JSON.parse(localStorage.getItem('zrep_cred'))}catch(e){}
@@ -62,8 +63,8 @@ async function boot(){
     else setup('سجّل الدخول من جديد');return}
    user=u;
    const base=fs.collection('repviews').doc(link.o).collection('reps').doc(u.uid);
-   base.onSnapshot(d=>{view=d.exists?d.data():null;draw()},()=>{view=null;draw()});
-   base.collection('orders').orderBy('t','desc').limit(30).onSnapshot(s=>{orders=s.docs.map(d=>({id:d.id,...d.data()}));draw()},()=>{});
+   base.onSnapshot({includeMetadataChanges:true},d=>{const m=d.metadata||{};fromCache=!!m.fromCache;vErr='';view=d.exists?d.data():null;draw()},e=>{vErr=e.code||'error';view=null;draw()});
+   base.collection('orders').orderBy('t','desc').limit(30).onSnapshot({includeMetadataChanges:true},s=>{oErr='';orders=s.docs.map(d=>({id:d.id,_p:!!(d.metadata&&d.metadata.hasPendingWrites),...d.data()}));draw()},e=>{oErr=e.code||'error';draw()});
    draw()})
  }catch(e){$('#app').innerHTML='<main><div class="alert">تعذر التحميل. تأكد من الإنترنت وأعد فتح التطبيق.</div></main>'}}
 
@@ -73,14 +74,20 @@ function draw(){
  if(!link||!user){return}
  const keep=document.activeElement&&document.activeElement.id,pos=document.activeElement&&document.activeElement.selectionStart;
  let body='';
- if(!view)body=`<div class="alert"><b>حسابك لم يُفعَّل بعد.</b><br>أرسل الرمز التالي للمدير ليربطه بك، ثم أعد فتح التطبيق:</div><div class="mono" id="uidbox">${esc(user.uid)}</div><button class="p" id="cp">نسخ الرمز</button>`;
+ if(vErr)body=`<div class="alert"><b>تعذر قراءة بياناتك (${esc(vErr)}).</b><br>${vErr==='permission-denied'?'قواعد Firebase لا تسمح بالقراءة. أبلغ المدير.':'تأكد من الإنترنت وأعد فتح التطبيق.'}</div><div class="mono">${esc(user.uid)}</div>`;
+ else if(!view)body=`<div class="alert"><b>حسابك لم يُفعَّل بعد.</b><br>أرسل الرمز التالي للمدير ليربطه بك، ثم أعد فتح التطبيق:</div><div class="mono" id="uidbox">${esc(user.uid)}</div><button class="p" id="cp">نسخ الرمز</button>`;
  else if(tab==='stock')body=stockTab();else if(tab==='order')body=orderTab();else body=mineTab();
  $('#app').innerHTML=`<header><b>🌱 ${esc(view?view.name:'مندوب زيتونة')}</b><button id="out">خروج</button></header>
+ ${status()}
  ${view?`<nav><a data-t="stock" class="${tab==='stock'?'on':''}">مخزني</a><a data-t="order" class="${tab==='order'?'on':''}">طلب فاتورة</a><a data-t="mine" class="${tab==='mine'?'on':''}">طلباتي${orders.some(o=>o.status==='pending')?' •':''}</a></nav>`:''}
  <main>${msg?`<div class="alert">${esc(msg)}</div>`:''}${body}</main>`;msg='';
  bind();
  if(keep&&$('#'+keep)){const e=$('#'+keep);e.focus();try{e.setSelectionRange(pos,pos)}catch(x){}}}
 
+function status(){
+ if(oErr)return `<div class="alert" style="margin:0;border-radius:0">تعذر قراءة الطلبات (${esc(oErr)})</div>`;
+ if(fromCache&&!vErr)return `<div class="alert" style="margin:0;border-radius:0">⏳ غير متصل بالخادم الآن، والبيانات المعروضة قد تكون قديمة. <button class="s" id="rc">إعادة الاتصال</button></div>`;
+ return ''}
 function stockTab(){
  const rows=view.items.filter(i=>!q1||hit(q1,i.name+' '+i.code));
  return `<input id="q1" placeholder="🔍 بحث بالاسم أو الكود" value="${esc(q1)}" style="margin-bottom:10px">`+
@@ -103,12 +110,13 @@ function orderTab(){
 function mineTab(){
  if(!orders.length)return '<div class="alert">لا توجد طلبات بعد.</div>';
  const st={pending:['قيد الموافقة','w'],approved:['تمت الموافقة','o'],rejected:['مرفوض','x']};
- return orders.map(o=>{const s=st[o.status]||['',''];return `<div class="card"><div class="row"><b>${esc(o.customerName||'')}</b><span class="b ${s[1]}">${s[0]}</span></div>
+ return orders.map(o=>{const s=st[o.status]||['',''];return `<div class="card"><div class="row"><b>${esc(o.customerName||'')}</b><span class="b ${o._p?'w':s[1]}">${o._p?'لم يصل للمدير بعد (انتظار النت)':s[0]}</span></div>
  <small>${esc(o.date||'')}${o.invoiceNo?' — فاتورة رقم '+esc(o.invoiceNo):''}${o.reason?' — السبب: '+esc(o.reason):''}</small>
  <div style="margin-top:4px">${(o.lines||[]).map(l=>esc(l.name)+' × '+fq(l.qty)).join('<br>')}</div></div>`}).join('')}
 
 function bind(){
  const g=id=>document.getElementById(id);
+ if(g('rc'))g('rc').onclick=()=>{fs.disableNetwork().then(()=>fs.enableNetwork()).then(()=>{msg='جاري إعادة الاتصال';draw()})};
  if(g('out'))g('out').onclick=()=>{if(confirm('تسجيل الخروج؟')){localStorage.removeItem('zrep_cred');firebase.auth().signOut().then(()=>location.reload())}};
  if(g('cp'))g('cp').onclick=()=>{(navigator.clipboard?navigator.clipboard.writeText(user.uid):Promise.reject()).then(()=>{msg='تم نسخ الرمز';draw()}).catch(()=>prompt('انسخ الرمز:',user.uid))};
  document.querySelectorAll('nav a').forEach(a=>a.onclick=()=>{tab=a.dataset.t;draw()});
@@ -129,8 +137,8 @@ async function send(){
  if(!lines.length||lines.some(l=>!(l.qty>0))){msg='أضف أصنافًا وحدد كمية أكبر من صفر لكل صنف';return draw()}
  const bad=lines.filter(l=>l.qty>avail(l.it)+1e-9);if(bad.length){msg='الكمية أكبر من المتاح في: '+bad.map(l=>l.name).join('، ');return draw()}
  const o={status:'pending',customerId:cust.id,customerName:cust.name,lines:lines.map(l=>({itemId:l.itemId,name:l.name,qty:l.qty})),notes:notes.trim(),date:today(),t:Date.now(),repName:view.name};
- try{await fs.collection('repviews').doc(link.o).collection('reps').doc(user.uid).collection('orders').add(o)}catch(e){msg='تعذر الإرسال: '+(e.code||'');return draw()}
- cart=[];cust=null;notes='';q2=q3='';tab='mine';msg='تم إرسال الطلب وبانتظار موافقة المدير';draw()}
+ fs.collection('repviews').doc(link.o).collection('reps').doc(user.uid).collection('orders').add(o).catch(e=>{msg='تعذر إرسال الطلب: '+(e.code||'');draw()});
+ cart=[];cust=null;notes='';q2=q3='';tab='mine';msg='تم حفظ الطلب. سيصل للمدير عند توفر الاتصال بالخادم.';draw()}
 
 boot();
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');

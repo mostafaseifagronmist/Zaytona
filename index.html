@@ -1157,6 +1157,7 @@ const Sync=(()=>{
    for(const f of ['app','auth','firestore'])await load(VER+'firebase-'+f+'-compat.js');
    firebase.initializeApp(c);
    const fs=firebase.firestore();
+   try{fs.settings({experimentalAutoDetectLongPolling:true,useFetchStreams:false})}catch(e){}
    try{await fs.enablePersistence({synchronizeTabs:true})}catch(e){}
    firebase.auth().onAuthStateChanged(u=>{
     if(!u){badge('⚠️ سجّل الدخول من الإعدادات');return}
@@ -1387,13 +1388,13 @@ const Hub=(()=>{
  function doPublish(){
   if(!fs)return;const ids=new Set();
   linked().forEach(e=>{const uid=String(e.uid).trim();ids.add(uid);const v=view(e),j=JSON.stringify(v);if(last[uid]===j)return;last[uid]=j;
-   reps().doc(uid).set({...v,updated:Date.now()}).catch(()=>{delete last[uid]})});
+   reps().doc(uid).set({...v,updated:Date.now()}).catch(e=>{delete last[uid];toast('تعذر تحديث بيانات المندوب: '+(e.code||''))})});
   let old=[];try{old=JSON.parse(localStorage.getItem(PUB))||[]}catch(x){}
   new Set([...old,...Object.keys(last)]).forEach(uid=>{if(!ids.has(uid)){delete last[uid];reps().doc(uid).delete().catch(()=>{})}});
   localStorage.setItem(PUB,JSON.stringify([...ids]));
   Object.keys(subs).forEach(uid=>{if(!ids.has(uid)){subs[uid]();delete subs[uid];delete orders[uid];changed()}});
   ids.forEach(uid=>{if(subs[uid])return;
-   subs[uid]=reps().doc(uid).collection('orders').where('status','==','pending').onSnapshot(s=>{orders[uid]=s.docs.map(d=>({id:d.id,uid,...d.data()}));changed()},()=>{})})}
+   subs[uid]=reps().doc(uid).collection('orders').where('status','==','pending').onSnapshot(s=>{orders[uid]=s.docs.map(d=>({id:d.id,uid,...d.data()}));changed()},e=>toast('تعذر قراءة طلبات المناديب: '+(e.code||'')))})}
  function changed(){const n=count();document.querySelectorAll('[data-p=reporders]').forEach(a=>a.textContent='طلبات المناديب'+(n?' ('+n+')':''));
   if(page()==='reporders'&&!$('#modalRoot').innerHTML)render()}
  const pending=()=>Object.values(orders).flat().sort((a,b)=>(a.t||0)-(b.t||0));
