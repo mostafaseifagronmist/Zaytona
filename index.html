@@ -173,7 +173,10 @@ table.tb{border-collapse:collapse;width:100%}
  .production-lines td:nth-child(4) input,.production-lines td:nth-child(5) input{width:90px;max-width:40%;margin-right:auto}
  .production-lines td input,.production-lines td select{border:1px solid #dfe6e1!important;border-radius:6px!important;background:#fff!important}
 }
+@page{size:A4;margin:0}
 @media print{
+ body.printing #printArea{padding:12mm 14mm}
+ body.printing #topbar,body.printing .scrim,body.printing #syncBadge,body.printing .cblist{display:none!important}
  body.printing #app,body.printing #modalRoot,body.printing .toast{display:none!important}
  body.printing #printArea{display:block}
  #printArea .act{display:none}
@@ -313,7 +316,7 @@ function modal(title,html,o={}){
  if(o.onSave)$('#msave').onclick=()=>{if(o.onSave()!==false)closeModal()};
 }
 function closeModal(){$('#modalRoot').innerHTML=''}
-function printHTML(html){const p=$('#printArea');p.innerHTML=html;document.body.classList.add('printing');setTimeout(()=>{window.print();document.body.classList.remove('printing');p.innerHTML=''},60)}
+function printHTML(html){const p=$('#printArea');p.innerHTML=html;document.body.classList.add('printing');const t0=document.title,tt=p.querySelector('.tt');document.title=tt?tt.textContent.trim():'طباعة';setTimeout(()=>{window.print();document.body.classList.remove('printing');document.title=t0;p.innerHTML=''},60)}
 function field(f,v){
  const val=v==null?(f.d==null?'':f.d):v;let inp;
  if(f.t==='select')inp=`<select id="f_${f.k}">${f.noBlank?'':'<option value="">— اختر —</option>'}${f.opts().map(o=>`<option value="${esc(o.v)}" ${String(o.v)===String(val)?'selected':''}>${esc(o.l)}</option>`).join('')}</select>`;

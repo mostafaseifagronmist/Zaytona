@@ -1,4 +1,4 @@
-const C='zaitouna-v7';
+const C='zaitouna-v8';
 const FB='https://www.gstatic.com/firebasejs/';
 const FILES=['./','index.html','rep.html','manifest.json','rep-manifest.json','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>Promise.all(FILES.map(f=>c.add(f).catch(()=>{})))))});
